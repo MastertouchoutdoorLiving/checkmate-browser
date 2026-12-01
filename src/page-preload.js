@@ -26,8 +26,30 @@ const hidePasskeys = () => {
   }
 }
 
-if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: hidePasskeys })
-else webFrame.executeJavaScript(`(${hidePasskeys.toString()})()`)
+// Cloudflare's human check (Turnstile, "Verifying you are human") inspects the browser it runs in. A
+// browser with no PublicKeyCredential or no window.chrome looks automated and gets "Verification failed".
+// So the check's own frame is left untouched, and normal Chrome objects are present on every other page.
+const CF_CHALLENGE = /(^|\.)challenges\.cloudflare\.com$/.test(location.hostname)
+const GOOGLE_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'myaccount.google.com']
+const addChromeObject = () => {
+  try {
+    if (window.chrome && window.chrome.runtime) return
+    const c = window.chrome || {}
+    if (!c.app) c.app = { isInstalled: false, InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }, RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' } }
+    if (!c.runtime) c.runtime = {}
+    if (!c.csi) c.csi = () => ({ startE: Date.now(), onloadT: Date.now(), pageT: performance.now(), tran: 15 })
+    if (!c.loadTimes) c.loadTimes = () => ({ requestTime: Date.now() / 1000, startLoadTime: Date.now() / 1000, commitLoadTime: Date.now() / 1000, finishDocumentLoadTime: 0, finishLoadTime: 0, firstPaintTime: 0, navigationType: 'Other', wasFetchedViaSpdy: true, npnNegotiatedProtocol: 'h2', connectionInfo: 'h2' })
+    Object.defineProperty(window, 'chrome', { value: c, configurable: true, writable: true })
+  } catch {}
+}
+if (!CF_CHALLENGE) {
+  if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: hidePasskeys })
+  else webFrame.executeJavaScript(`(${hidePasskeys.toString()})()`)
+}
+if (!GOOGLE_HOSTS.includes(location.hostname)) {
+  if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: addChromeObject })
+  else webFrame.executeJavaScript(`(${addChromeObject.toString()})()`)
+}
 
 // On Google's sign-in pages, look like Firefox inside the page too (matches the request headers set
 // in main.js), so Google doesn't block sign-in as "This browser or app may not be secure".
