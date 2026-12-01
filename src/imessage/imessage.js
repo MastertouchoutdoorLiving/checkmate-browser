@@ -1366,12 +1366,46 @@ async function jtCard(c) {
     b.innerHTML = `<div class="d-label">JobTread</div>
       <button class="jt-cust" data-url="${esc(d.url)}"><b>${esc(d.name)}</b>${d.address ? `<span>${esc(d.address)}</span>` : ''}</button>
       ${jobs.map((j) => `<button class="jt-job" data-url="${esc(j.url)}"><span class="jn">${j.number ? '#' + esc(j.number) + ' ' : ''}${esc(j.name)}</span>${j.status || j.closed ? `<span class="js ${j.closed ? 'closed' : ''}">${esc(j.closed ? 'Closed' : j.status)}</span>` : ''}</button>`).join('')}
-      ${!d.jobs.length ? '<div class="jt-muted">No jobs yet.</div>' : ''}`
+      ${!d.jobs.length ? '<div class="jt-muted">No jobs yet.</div>' : ''}
+      <div class="cc-money" id="cc-money"></div>
+      <div class="d-label cc-lbl">Your note</div>
+      <textarea id="cc-note" class="cc-note" rows="3" placeholder="Gate code, dog, color they like…"></textarea>`
+    fillCustomerCard(d, c)
   }
   const hit = jtCache.get(c.guid)
   if (hit && Date.now() - hit.at < 5 * 60e3) return draw(hit.data)
   draw('loading')
   try { draw(await jtLookup(c)) } catch (err) { box.innerHTML = `<div class="d-label">JobTread</div><div class="jt-muted">${esc(errMsg(err))}</div>` }
+}
+// Money and private note under the customer in the details panel.
+const usd = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('en-US')
+const moneyCache = new Map() // account id -> { at, data }
+async function fillCustomerCard(d, c) {
+  const still = () => currentChat()?.guid === c.guid && $('#cc-money')
+  const note = $('#cc-note')
+  if (note) {
+    window.imsg.custNoteGet(d.id).then((t) => { if (still() && note.isConnected) note.value = t || '' }).catch(() => {})
+    let timer = 0
+    note.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => window.imsg.custNoteSet(d.id, note.value).catch(() => {}), 600) })
+    note.addEventListener('blur', () => window.imsg.custNoteSet(d.id, note.value).catch(() => {}))
+  }
+  const box = $('#cc-money')
+  if (!box) return
+  box.innerHTML = '<div class="jt-muted">Loading money…</div>'
+  try {
+    let hit = moneyCache.get(d.id)
+    if (!hit || Date.now() - hit.at > 5 * 60e3) { hit = { at: Date.now(), data: await window.imsg.jtCustMoney(d.id) }; moneyCache.set(d.id, hit) }
+    const m = hit.data
+    if (!still()) return
+    if (!m || (!m.invoiced && !m.pendingEstimates)) { box.innerHTML = ''; return }
+    const due = m.next ? new Date(m.next.due + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
+    box.innerHTML = `<div class="d-label cc-lbl">Money</div>
+      <div class="cc-row"><span>Invoiced</span><b>${usd(m.invoiced)}</b></div>
+      <div class="cc-row"><span>Paid</span><b>${usd(m.paid)}</b></div>
+      <div class="cc-row ${m.openTotal ? (m.overdue ? 'bad' : 'warn') : 'ok'}"><span>${m.openTotal ? (m.overdue ? 'Overdue' : 'Still to pay') : 'Nothing to pay'}</span><b>${usd(m.openTotal)}</b></div>
+      ${m.next ? `<button class="jt-job" data-url="${esc(m.next.url || d.url)}"><span class="jn">Next due ${esc(due)}</span><span class="js">${usd(m.next.amount)}</span></button>` : ''}
+      ${m.pendingEstimates ? `<div class="jt-muted">${m.pendingEstimates} estimate${m.pendingEstimates > 1 ? 's' : ''} waiting for a yes (${usd(m.pendingEstimateTotal)})</div>` : ''}`
+  } catch (err) { if (still()) box.innerHTML = `<div class="jt-muted">${esc(errMsg(err))}</div>` }
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('#jt-card [data-url]')

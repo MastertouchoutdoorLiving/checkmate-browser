@@ -1448,6 +1448,23 @@ function registerIpc() {
     const c = q || {}
     return jobtread.findCustomer(key, { phone: String(c.phone || '').slice(0, 40), email: String(c.email || '').slice(0, 120), name: String(c.name || '').slice(0, 120) })
   })
+  ipcMain.handle('jt:cust-money', (e, accountId) => {
+    if (!qrAllowed(e)) throw new Error('Not allowed')
+    const key = jtKey()
+    if (!key || !accountId) return null
+    return jobtread.customerMoney(key, String(accountId).slice(0, 60))
+  })
+  // Your own private note about a customer, kept on this Mac (never sent to JobTread).
+  ipcMain.handle('cust:note-get', (e, id) => (qrAllowed(e) ? (store.state.settings.custNotes || {})[String(id)] || '' : ''))
+  ipcMain.handle('cust:note-set', (e, id, text) => {
+    if (!qrAllowed(e)) throw new Error('Not allowed')
+    const notes = { ...(store.state.settings.custNotes || {}) }
+    const t = String(text || '').slice(0, 2000)
+    if (t.trim()) notes[String(id)] = t; else delete notes[String(id)]
+    store.state.settings.custNotes = notes
+    store.save && store.save()
+    return true
+  })
   const jtTarget = (t) => ({ targetType: t && t.targetType === 'account' ? 'account' : 'job', targetId: String((t && t.targetId) || '') })
   ipcMain.handle('jt:upload', (e, t, file) => {
     if (!qrAllowed(e)) throw new Error('Not allowed')

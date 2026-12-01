@@ -340,4 +340,30 @@ async function moneyToChase(grantKey, { minDays = 3, maxDays = 30 } = {}) {
   }
 }
 
-module.exports = { moneyToChase, whoAmI, addCustomer, findCustomer, uploadFile, addComment, addTask, searchJobs, myTasks, completeTask, searchAll, e164 }
+// Money summary for one customer: what was invoiced, what is still open and what is due next.
+async function customerMoney(grantKey, accountId) {
+  const o = await org(grantKey)
+  const d = await pave(grantKey, {
+    organization: {
+      $: { id: o.id },
+      docs: { _: 'documents', $: { size: 60, where: { and: [[['account', 'id'], String(accountId)], ['type', 'in', ['customerInvoice', 'customerOrder']]] }, sortBy: [{ field: 'issueDate', order: 'desc' }] },
+        nodes: { id: {}, type: {}, status: {}, name: {}, number: {}, issueDate: {}, dueDate: {}, priceWithTax: {}, balance: {}, job: { id: {}, name: {}, number: {} } } },
+    },
+  })
+  const docs = d.organization?.docs?.nodes || []
+  const inv = docs.filter((x) => x.type === 'customerInvoice' && x.status !== 'void')
+  const num = (v) => Number(v) || 0
+  const invoiced = inv.reduce((t, x) => t + num(x.priceWithTax), 0)
+  const open = inv.filter((x) => num(x.balance) > 0)
+  const openTotal = open.reduce((t, x) => t + num(x.balance), 0)
+  const next = open.filter((x) => x.dueDate).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))[0] || null
+  const pending = docs.filter((x) => x.type === 'customerOrder' && x.status === 'pending')
+  const today = isoDay(new Date())
+  return {
+    invoiced, paid: Math.max(0, invoiced - openTotal), openTotal, overdue: open.some((x) => x.dueDate && x.dueDate < today),
+    next: next ? { amount: num(next.balance), due: next.dueDate, url: next.job ? `https://app.jobtread.com/jobs/${next.job.id}/documents/${next.id}` : '' } : null,
+    pendingEstimates: pending.length, pendingEstimateTotal: pending.reduce((t, x) => t + num(x.priceWithTax), 0),
+  }
+}
+
+module.exports = { customerMoney, moneyToChase, whoAmI, addCustomer, findCustomer, uploadFile, addComment, addTask, searchJobs, myTasks, completeTask, searchAll, e164 }

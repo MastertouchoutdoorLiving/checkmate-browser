@@ -389,3 +389,9 @@ html, body { overflow: hidden; }
 .tr-text { display: block; background: rgba(120, 120, 120, 0.12); border-radius: 10px; padding: 6px 10px; }
 .tr-note { font-size: 12px; color: var(--muted, #777); margin-left: 6px; }
 .tr-note.err { color: #c0392b; }
+
+.cc-lbl { margin-top: 18px; }
+.cc-row { display: flex; justify-content: space-between; padding: 3px 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cc-row span { color: var(--muted); }
+.cc-row.warn b { color: #b26a00; } .cc-row.bad b { color: #d03b40; } .cc-row.ok b { color: #1f8a4c; }
+.cc-note { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel); color: inherit; font: inherit; font-size: 13px; }
