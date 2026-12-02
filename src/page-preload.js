@@ -46,9 +46,55 @@ if (!CF_CHALLENGE) {
   if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: hidePasskeys })
   else webFrame.executeJavaScript(`(${hidePasskeys.toString()})()`)
 }
+// Make the in-page answers match a real Google Chrome (brands, plugins, languages, no webdriver flag).
+const lookLikeChrome = (major, full) => {
+  const nav = Object.getPrototypeOf(navigator)
+  const def = (obj, k, v) => { try { Object.defineProperty(obj, k, { get: () => v, configurable: true }) } catch {} }
+  try {
+    const brands = [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not?A_Brand', version: '99' }]
+    const uad = navigator.userAgentData
+    if (uad) {
+      const proto = Object.getPrototypeOf(uad)
+      def(proto, 'brands', brands)
+      const orig = proto.getHighEntropyValues
+      proto.getHighEntropyValues = function (hints) {
+        return orig.call(this, hints).then((r) => {
+          const full2 = [{ brand: 'Chromium', version: full }, { brand: 'Google Chrome', version: full }, { brand: 'Not?A_Brand', version: '99.0.0.0' }]
+          if ('brands' in r) r.brands = brands
+          if ('fullVersionList' in r) r.fullVersionList = full2
+          return r
+        })
+      }
+    }
+  } catch {}
+  try { if (navigator.webdriver) def(nav, 'webdriver', false) } catch {}
+  try { if (!navigator.languages || !navigator.languages.length) def(nav, 'languages', ['en-US', 'en']) } catch {}
+  try {
+    if (!navigator.plugins || navigator.plugins.length === 0) {
+      const names = ['PDF Viewer', 'Chrome PDF Viewer', 'Chromium PDF Viewer', 'Microsoft Edge PDF Viewer', 'WebKit built-in PDF']
+      const mime = { type: 'application/pdf', suffixes: 'pdf', description: 'Portable Document Format' }
+      const plugins = names.map((name) => ({ name, filename: 'internal-pdf-viewer', description: 'Portable Document Format', length: 1, 0: mime, item: () => mime, namedItem: () => mime }))
+      plugins.item = (i) => plugins[i]
+      plugins.namedItem = (n) => plugins.find((p) => p.name === n) || null
+      plugins.refresh = () => {}
+      def(nav, 'plugins', plugins)
+      const mimes = [mime]
+      mimes.item = (i) => mimes[i]
+      mimes.namedItem = (n) => (n === mime.type ? mime : null)
+      def(nav, 'mimeTypes', mimes)
+    }
+  } catch {}
+}
 if (!GOOGLE_HOSTS.includes(location.hostname)) {
-  if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: addChromeObject })
-  else webFrame.executeJavaScript(`(${addChromeObject.toString()})()`)
+  const major = String(process.versions.chrome || '0').split('.')[0]
+  const full = String(process.versions.chrome || '0.0.0.0')
+  if (contextBridge.executeInMainWorld) {
+    contextBridge.executeInMainWorld({ func: addChromeObject })
+    contextBridge.executeInMainWorld({ func: lookLikeChrome, args: [major, full] })
+  } else {
+    webFrame.executeJavaScript(`(${addChromeObject.toString()})()`)
+    webFrame.executeJavaScript(`(${lookLikeChrome.toString()})(${JSON.stringify(major)}, ${JSON.stringify(full)})`)
+  }
 }
 
 // On Google's sign-in pages, look like Firefox inside the page too (matches the request headers set
