@@ -2907,6 +2907,10 @@ function buildAppMenu() {
       label: 'View',
       submenu: [
         { label: 'Reload Page', accelerator: 'CmdOrCtrl+R', click: () => activeTab()?.view.webContents.reload() },
+        { label: 'Open This Page in Chrome', accelerator: 'CmdOrCtrl+Shift+O', click: () => {
+          const u = activeTab()?.view.webContents.getURL() || ''
+          if (/^https?:\/\//i.test(u)) { if (process.platform === 'darwin') require('child_process').execFile('open', ['-a', 'Google Chrome', u], (err) => { if (err) shell.openExternal(u) }); else shell.openExternal(u) }
+        } },
         { label: 'Toggle Apps Panel', accelerator: 'CmdOrCtrl+B', click: send('ui:toggle-apps') },
         { label: 'Apps Panel: Icons Only / Full', accelerator: 'CmdOrCtrl+Shift+B', click: send('ui:toggle-compact') },
         {
