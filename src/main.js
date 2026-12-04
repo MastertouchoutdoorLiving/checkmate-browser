@@ -155,23 +155,12 @@ function getRuntime(spaceId) {
 
   const ses = session.fromPartition(`persist:space-${spaceId}`)
   ses.setUserAgent(chromeUserAgent(ses.getUserAgent()))
-  // Google sign-in pages see Firefox (see above). Every other site sees a normal Google Chrome, including
-  // the "client hint" headers: Electron's own brand list is not Chrome's, and Cloudflare's human check
-  // (Turnstile) compares them with the browser's own answers in the page (page-preload.js).
-  const chromeMajor = String(process.versions.chrome || '0').split('.')[0]
-  const chromeFull = String(process.versions.chrome || '0.0.0.0')
-  const isGoogleSignin = (u) => /^https:\/\/(accounts\.google\.com|accounts\.youtube\.com|myaccount\.google\.com)\//.test(u)
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
+  // Google sign-in pages see Firefox (see above). Every other site is left exactly as the browser makes it,
+  // because Cloudflare's human check fails when headers or page objects have been changed.
+  ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_SIGNIN_URLS }, (details, callback) => {
     const h = details.requestHeaders
-    if (isGoogleSignin(details.url)) {
-      for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k) || /^user-agent$/i.test(k)) delete h[k]
-      h['User-Agent'] = firefoxUserAgent()
-    } else {
-      for (const k of Object.keys(h)) {
-        if (/^sec-ch-ua$/i.test(k)) h[k] = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not?A_Brand";v="99"`
-        else if (/^sec-ch-ua-full-version-list$/i.test(k)) h[k] = `"Chromium";v="${chromeFull}", "Google Chrome";v="${chromeFull}", "Not?A_Brand";v="99.0.0.0"`
-      }
-    }
+    for (const k of Object.keys(h)) if (/^sec-ch-ua/i.test(k) || /^user-agent$/i.test(k)) delete h[k]
+    h['User-Agent'] = firefoxUserAgent()
     callback({ requestHeaders: h })
   })
   // Turn off passkeys so Google etc. offer password sign-in instead of hanging.

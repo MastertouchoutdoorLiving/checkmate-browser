@@ -26,76 +26,15 @@ const hidePasskeys = () => {
   }
 }
 
-// Cloudflare's human check (Turnstile, "Verifying you are human") inspects the browser it runs in. A
-// browser with no PublicKeyCredential or no window.chrome looks automated and gets "Verification failed".
-// So the check's own frame is left untouched, and normal Chrome objects are present on every other page.
-const CF_CHALLENGE = /(^|\.)challenges\.cloudflare\.com$/.test(location.hostname)
-const GOOGLE_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'myaccount.google.com']
-const addChromeObject = () => {
-  try {
-    if (window.chrome && window.chrome.runtime) return
-    const c = window.chrome || {}
-    if (!c.app) c.app = { isInstalled: false, InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }, RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' } }
-    if (!c.runtime) c.runtime = {}
-    if (!c.csi) c.csi = () => ({ startE: Date.now(), onloadT: Date.now(), pageT: performance.now(), tran: 15 })
-    if (!c.loadTimes) c.loadTimes = () => ({ requestTime: Date.now() / 1000, startLoadTime: Date.now() / 1000, commitLoadTime: Date.now() / 1000, finishDocumentLoadTime: 0, finishLoadTime: 0, firstPaintTime: 0, navigationType: 'Other', wasFetchedViaSpdy: true, npnNegotiatedProtocol: 'h2', connectionInfo: 'h2' })
-    Object.defineProperty(window, 'chrome', { value: c, configurable: true, writable: true })
-  } catch {}
-}
-if (!CF_CHALLENGE) {
+// Cloudflare's human check (Turnstile) fails on browsers whose built-in objects have been changed, so
+// the page is left completely untouched except where this browser really can't do what the site asks:
+// passkeys on Google and X sign-in pages (hidden so they fall back to a password).
+const NEEDS_NO_PASSKEYS = /(^|\.)(accounts\.google\.com|myaccount\.google\.com|accounts\.youtube\.com|x\.com|twitter\.com)$/
+if (NEEDS_NO_PASSKEYS.test(location.hostname)) {
   if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: hidePasskeys })
   else webFrame.executeJavaScript(`(${hidePasskeys.toString()})()`)
 }
-// Make the in-page answers match a real Google Chrome (brands, plugins, languages, no webdriver flag).
-const lookLikeChrome = (major, full) => {
-  const nav = Object.getPrototypeOf(navigator)
-  const def = (obj, k, v) => { try { Object.defineProperty(obj, k, { get: () => v, configurable: true }) } catch {} }
-  try {
-    const brands = [{ brand: 'Chromium', version: major }, { brand: 'Google Chrome', version: major }, { brand: 'Not?A_Brand', version: '99' }]
-    const uad = navigator.userAgentData
-    if (uad) {
-      const proto = Object.getPrototypeOf(uad)
-      def(proto, 'brands', brands)
-      const orig = proto.getHighEntropyValues
-      proto.getHighEntropyValues = function (hints) {
-        return orig.call(this, hints).then((r) => {
-          const full2 = [{ brand: 'Chromium', version: full }, { brand: 'Google Chrome', version: full }, { brand: 'Not?A_Brand', version: '99.0.0.0' }]
-          if ('brands' in r) r.brands = brands
-          if ('fullVersionList' in r) r.fullVersionList = full2
-          return r
-        })
-      }
-    }
-  } catch {}
-  try { if (navigator.webdriver) def(nav, 'webdriver', false) } catch {}
-  try { if (!navigator.languages || !navigator.languages.length) def(nav, 'languages', ['en-US', 'en']) } catch {}
-  try {
-    if (!navigator.plugins || navigator.plugins.length === 0) {
-      const names = ['PDF Viewer', 'Chrome PDF Viewer', 'Chromium PDF Viewer', 'Microsoft Edge PDF Viewer', 'WebKit built-in PDF']
-      const mime = { type: 'application/pdf', suffixes: 'pdf', description: 'Portable Document Format' }
-      const plugins = names.map((name) => ({ name, filename: 'internal-pdf-viewer', description: 'Portable Document Format', length: 1, 0: mime, item: () => mime, namedItem: () => mime }))
-      plugins.item = (i) => plugins[i]
-      plugins.namedItem = (n) => plugins.find((p) => p.name === n) || null
-      plugins.refresh = () => {}
-      def(nav, 'plugins', plugins)
-      const mimes = [mime]
-      mimes.item = (i) => mimes[i]
-      mimes.namedItem = (n) => (n === mime.type ? mime : null)
-      def(nav, 'mimeTypes', mimes)
-    }
-  } catch {}
-}
-if (!GOOGLE_HOSTS.includes(location.hostname)) {
-  const major = String(process.versions.chrome || '0').split('.')[0]
-  const full = String(process.versions.chrome || '0.0.0.0')
-  if (contextBridge.executeInMainWorld) {
-    contextBridge.executeInMainWorld({ func: addChromeObject })
-    contextBridge.executeInMainWorld({ func: lookLikeChrome, args: [major, full] })
-  } else {
-    webFrame.executeJavaScript(`(${addChromeObject.toString()})()`)
-    webFrame.executeJavaScript(`(${lookLikeChrome.toString()})(${JSON.stringify(major)}, ${JSON.stringify(full)})`)
-  }
-}
+const GOOGLE_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'myaccount.google.com']
 
 // On Google's sign-in pages, look like Firefox inside the page too (matches the request headers set
 // in main.js), so Google doesn't block sign-in as "This browser or app may not be secure".
