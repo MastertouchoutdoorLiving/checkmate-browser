@@ -783,7 +783,7 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
       .tp{position:fixed;right:24px;bottom:348px;z-index:2147483647;width:300px;background:#fff;border:1px solid #d1d7db;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.25);padding:10px;font-size:13px;color:#111b21}
       .tp b{display:block;font-size:12px;color:#667781;padding:0 2px 6px}
       .tp textarea{width:100%;min-height:58px;border:1px solid #d1d7db;border-radius:8px;padding:8px;font:13px -apple-system,system-ui,sans-serif;resize:vertical;color:#111b21;background:#fff}
-      .tp select{width:100%;margin-top:6px;padding:7px;border:1px solid #d1d7db;border-radius:8px;font-size:13px;background:#fff;color:#111b21}
+      .tp input.q{width:100%;border:1px solid #d1d7db;border-radius:8px;padding:7px;font-size:13px;margin-bottom:6px}select{width:100%;margin-top:6px;padding:7px;border:1px solid #d1d7db;border-radius:8px;font-size:13px;background:#fff;color:#111b21}
       .tp .go{margin-top:8px;width:100%;border:0;border-radius:8px;background:#00a884;color:#fff;font-weight:600;padding:9px;cursor:pointer;font-size:13px}
       [hidden]{display:none!important}
     </style>
@@ -905,7 +905,7 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
     </style>
     <div class="bg" hidden><div class="card">
       <h3>Send picture to JobTread</h3><p>Saved in the Photos folder of the job you pick.</p>
-      <img alt=""/><div class="f"></div><select></select><div class="h" hidden></div><div class="m"></div>
+      <img alt=""/><div class="f"></div><input class="q" placeholder="Search any job or customer…"/><select></select><div class="h" hidden></div><div class="m"></div>
       <div class="a"><button class="no">Cancel</button><button class="go">Send</button></div>
     </div></div>`
     proot.querySelector('.no').addEventListener('click', () => (proot.querySelector('.bg').hidden = true))
@@ -948,14 +948,36 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
     }
     const jobs = d ? [...d.jobs.filter((j) => !j.closed), ...d.jobs.filter((j) => j.closed)] : []
     if (L && !jobs.some((j) => j.id === L.jobId)) jobs.unshift({ id: L.jobId, name: L.jobName, number: L.jobNumber })
-    if (!d && !L) {
-      msg.textContent = 'This chat is not a JobTread customer yet. Use 👤 Save contact with "Also add to JobTread" first, or link a job in ⚡ Tools → 🔨 JobTread.'
-      return
+    const q = proot.querySelector('.q')
+    q.value = ''
+    const optHtml = (j) => `<option value="job:${esc2(j.id)}">Job ${j.number ? '#' + esc2(j.number) + ' · ' : ''}${esc2(j.name)}${j.customer ? ' — ' + esc2(j.customer) : ''}${j.closed ? ' (closed)' : ''}</option>`
+    const fill = (list) => {
+      for (const j of list) if (!jobs.some((x) => x.id === j.id)) jobs.push(j)
+      sel.innerHTML = list.map(optHtml).join('') + (d && list === jobs ? `<option value="account:${esc2(d.id)}">Customer files · ${esc2(d.name)}</option>` : '')
+      go.disabled = !sel.options.length
     }
-    sel.innerHTML = jobs.map((j) => `<option value="job:${esc2(j.id)}">Job ${j.number ? '#' + esc2(j.number) + ' · ' : ''}${esc2(j.name)}${j.closed ? ' (closed)' : ''}</option>`).join('') +
-      (d ? `<option value="account:${esc2(d.id)}">Customer files · ${esc2(d.name)}</option>` : '')
+    let qt
+    q.oninput = () => {
+      clearTimeout(qt)
+      qt = setTimeout(async () => {
+        try {
+          const r = await ipcRenderer.invoke('jt:jobs-search', q.value.trim())
+          fill(r.length || q.value.trim() ? r : jobs)
+          msg.className = 'm'
+          msg.textContent = r.length || !q.value.trim() ? '' : 'No job found.'
+        } catch (err) { msg.className = 'm err'; msg.textContent = errT(err) }
+      }, 250)
+    }
+    if (!d && !L) {
+      msg.textContent = 'Loading jobs…'
+      try { fill(await ipcRenderer.invoke('jt:jobs-search', '')) } catch (err) { msg.className = 'm err'; msg.textContent = errT(err); return }
+      msg.textContent = 'This chat is not linked to a customer. Pick the job above or type to search.'
+      go.disabled = !sel.options.length
+      return setupGo()
+    }
+    fill(jobs)
     const open = jobs.filter((j) => !j.closed)
-    const sug = L ? { id: L.jobId, why: `this chat is linked to ${L.jobNumber ? '#' + L.jobNumber + ' ' : ''}${L.jobName}` } : open.length === 1 ? { id: open[0].id, why: `the only open job for ${d.name}` } : null
+    const sug = L ? { id: L.jobId, why: `this chat is linked to ${L.jobNumber ? '#' + L.jobNumber + ' ' : ''}${L.jobName}` } : open.length === 1 && d ? { id: open[0].id, why: `the only open job for ${d.name}` } : null
     if (sug) {
       sel.value = 'job:' + sug.id
       const o = sel.querySelector(`option[value="job:${CSS.escape(sug.id)}"]`)
@@ -964,7 +986,8 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
       proot.querySelector('.h').hidden = false
     }
     msg.textContent = ''
-    go.disabled = false
+    return setupGo()
+    function setupGo() {
     go.onclick = async () => {
       go.disabled = true
       msg.className = 'm'
@@ -983,6 +1006,7 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
         msg.textContent = errT(err)
         go.disabled = false
       }
+    }
     }
   }
   async function upload(t, item, title) {

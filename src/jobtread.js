@@ -226,13 +226,14 @@ async function addTask(grantKey, { jobId, name, description, due }) {
 async function searchJobs(grantKey, q) {
   const o = await org(grantKey)
   q = String(q || '').trim().slice(0, 80)
-  if (q.length < 2) return []
+  if (q.length === 1) return []
   const like = `%${q}%`
+  const recent = !q
   const d = await pave(grantKey, {
     organization: {
       $: { id: o.id },
       jobs: {
-        $: { size: 12, sortBy: [{ field: 'createdAt', order: 'desc' }], where: { or: [['name', 'like', like], ['number', 'like', like], [['location', 'account', 'name'], 'like', like], [['location', 'address'], 'like', like]] } },
+        $: recent ? { size: 50, sortBy: [{ field: 'createdAt', order: 'desc' }] } : { size: 25, sortBy: [{ field: 'createdAt', order: 'desc' }], where: { or: [['name', 'like', like], ['number', 'like', like], [['location', 'account', 'name'], 'like', like], [['location', 'address'], 'like', like]] } },
         nodes: { id: {}, name: {}, number: {}, closedOn: {}, location: { address: {}, account: { id: {}, name: {} } } },
       },
     },

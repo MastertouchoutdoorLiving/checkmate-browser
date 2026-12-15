@@ -268,7 +268,7 @@ function getRuntime(spaceId) {
       // A document saved from WhatsApp: offer to file it on the chat's JobTread job too.
       let fromWa = false
       try { fromWa = !!wc && !wc.isDestroyed() && hostOf(wc.getURL()) === 'web.whatsapp.com' } catch {}
-      if (fromWa && jtKey()) {
+      if (fromWa && jtKey() && store.state.settings.waAskFileToJobTread) {
         const id = crypto.randomBytes(8).toString('hex')
         const name = path.basename(item.getSavePath())
         jtDownloads.set(id, { path: item.getSavePath(), name, mime: item.getMimeType() || 'application/octet-stream', wcId: wc.id })
@@ -2973,6 +2973,7 @@ function buildAppMenu() {
         { label: 'Sound for New iMessages', type: 'checkbox', checked: imsgAlerts().sound, click: (m) => setImsgAlerts({ sound: m.checked }) },
         { label: 'Notification for New iMessages', type: 'checkbox', checked: imsgAlerts().banner, click: (m) => setImsgAlerts({ banner: m.checked }) },
         { type: 'separator' },
+        { label: 'Ask to File WhatsApp Downloads on a JobTread Job', type: 'checkbox', checked: !!store.state.settings.waAskFileToJobTread, click: (m) => { store.state.settings.waAskFileToJobTread = m.checked; store.save() } },
         { label: '(Experimental) Also Mark as Read in the Messages App', type: 'checkbox', checked: !!store.state.settings.imsgMarkInMessages, click: (m) => { store.state.settings.imsgMarkInMessages = m.checked; store.save() } },
         { label: 'Play Test Sound', click: playAlertSound },
       ],
