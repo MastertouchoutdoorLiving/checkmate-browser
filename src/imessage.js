@@ -160,14 +160,28 @@ async function status() {
   }
 }
 
+// Messages decides what is unread by chat.last_read_message_timestamp (kept in sync with your iPhone);
+// message.is_read / date_read are often stale. Use it when this macOS has the column.
+let hasLastRead = null
+async function lastReadSupported() {
+  if (hasLastRead === null) {
+    try { hasLastRead = (await sqlite(CHAT_DB, 'PRAGMA table_info(chat)')).some((r) => r.name === 'last_read_message_timestamp') } catch { return false }
+  }
+  return hasLastRead
+}
+
 async function listChats(limit = 150) {
   const map = await loadNames()
+  const lastRead = await lastReadSupported()
+  const unreadCond = lastRead
+    ? `(CASE WHEN COALESCE(c.last_read_message_timestamp, 0) > 0 THEN m2.date > c.last_read_message_timestamp ELSE (m2.is_read = 0 AND COALESCE(m2.date_read, 0) = 0) END)`
+    : `m2.is_read = 0 AND COALESCE(m2.date_read, 0) = 0`
   const rows = await sqlite(
     CHAT_DB,
     `SELECT c.ROWID AS id, c.guid AS guid, c.chat_identifier AS ident, c.display_name AS name, c.service_name AS service,
             m.date AS date, m.text AS text, hex(m.attributedBody) AS body, m.is_from_me AS fromMe, m.cache_has_attachments AS att,
             (SELECT COUNT(*) FROM chat_message_join j2 JOIN message m2 ON m2.ROWID = j2.message_id
-               WHERE j2.chat_id = c.ROWID AND m2.is_read = 0 AND COALESCE(m2.date_read, 0) = 0 AND m2.is_from_me = 0 AND m2.item_type = 0
+               WHERE j2.chat_id = c.ROWID AND ${unreadCond} AND m2.is_from_me = 0 AND m2.item_type = 0
                  AND COALESCE(m2.associated_message_type, 0) = 0
                  AND m2.date > m.date - 2592000000000000) AS unread,
             (SELECT group_concat(h.id, ',') FROM chat_handle_join chj JOIN handle h ON h.ROWID = chj.handle_id WHERE chj.chat_id = c.ROWID) AS members
