@@ -1049,7 +1049,40 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
       .t:hover{background:#f0f2f5}
       [hidden]{display:none!important}
     </style><button class="t" hidden></button>`
-    troot.querySelector('.t').addEventListener('click', () => {
+    const tb = troot.querySelector('.t')
+    tb.style.cursor = 'grab'
+    tb.style.touchAction = 'none'
+    // Drag it anywhere; the spot is remembered. A short press without moving still toggles the tools.
+    const place = (x, y) => {
+      const r = tb.getBoundingClientRect()
+      x = Math.max(4, Math.min(innerWidth - r.width - 4, x))
+      y = Math.max(4, Math.min(innerHeight - r.height - 4, y))
+      tb.style.left = x + 'px'; tb.style.top = y + 'px'; tb.style.right = 'auto'; tb.style.bottom = 'auto'
+      return { x, y }
+    }
+    try { const v = JSON.parse(localStorage.getItem('__ms_wa_tools_pos') || 'null'); if (v) setTimeout(() => place(v.x, v.y), 0) } catch {}
+    window.addEventListener('resize', () => { if (tb.style.left) place(parseFloat(tb.style.left), parseFloat(tb.style.top)) })
+    let drag = null
+    tb.addEventListener('pointerdown', (e) => {
+      const r = tb.getBoundingClientRect()
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false }
+      tb.setPointerCapture(e.pointerId)
+    })
+    tb.addEventListener('pointermove', (e) => {
+      if (!drag) return
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return
+      drag.moved = true
+      tb.style.cursor = 'grabbing'
+      place(e.clientX - drag.dx, e.clientY - drag.dy)
+    })
+    tb.addEventListener('pointerup', () => {
+      if (!drag) return
+      const d = drag; drag = null
+      tb.style.cursor = 'grab'
+      if (d.moved) {
+        try { localStorage.setItem('__ms_wa_tools_pos', JSON.stringify({ x: parseFloat(tb.style.left), y: parseFloat(tb.style.top) })) } catch {}
+        return
+      }
       waTools.open = !waTools.open
       try { localStorage.setItem('__ms_wa_tools', waTools.open ? 'open' : 'closed') } catch {}
       draw()
@@ -1059,7 +1092,7 @@ if (location.hostname === 'web.whatsapp.com' && window.top === window) {
   function draw() {
     const t = troot.querySelector('.t')
     t.textContent = waTools.open ? '✕ Hide tools' : '⚡ Tools'
-    t.title = waTools.open ? 'Hide JobTread, Remind me, To-do, Quick replies and Save contact' : 'Show JobTread, Remind me, To-do, Quick replies and Save contact'
+    t.title = (waTools.open ? 'Hide JobTread, Remind me, To-do, Quick replies and Save contact' : 'Show JobTread, Remind me, To-do, Quick replies and Save contact') + ' (drag to move)'
   }
   setInterval(() => {
     if (!document.body) return
